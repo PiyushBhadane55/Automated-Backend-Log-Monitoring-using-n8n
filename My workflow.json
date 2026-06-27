@@ -1,0 +1,236 @@
+{
+  "name": "Automated Log Monitoring (Learning Template)",
+  "nodes": [
+    {
+      "id": "schedule-trigger",
+      "name": "Schedule Trigger",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "minutes",
+              "minutesInterval": 1
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "ssh-command",
+      "name": "Execute Command",
+      "type": "n8n-nodes-base.ssh",
+      "typeVersion": 1,
+      "position": [
+        300,
+        0
+      ],
+      "parameters": {
+        "command": "tail -100 /opt/tomcat/logs/catalina.out"
+      },
+      "credentials": {
+        "sshPassword": {
+          "id": "YOUR_SSH_CREDENTIAL_ID",
+          "name": "Linux Server"
+        }
+      }
+    },
+    {
+      "id": "if-error",
+      "name": "IF - Error Found?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [
+        600,
+        0
+      ],
+      "parameters": {
+        "conditions": {
+          "combinator": "or",
+          "conditions": [
+            {
+              "leftValue": "={{$json.stdout}}",
+              "operator": {
+                "type": "string",
+                "operation": "contains"
+              },
+              "rightValue": "ERROR"
+            },
+            {
+              "leftValue": "={{$json.stdout}}",
+              "operator": {
+                "type": "string",
+                "operation": "contains"
+              },
+              "rightValue": "Exception"
+            },
+            {
+              "leftValue": "={{$json.stdout}}",
+              "operator": {
+                "type": "string",
+                "operation": "contains"
+              },
+              "rightValue": "NullPointerException"
+            },
+            {
+              "leftValue": "={{$json.stdout}}",
+              "operator": {
+                "type": "string",
+                "operation": "contains"
+              },
+              "rightValue": "HTTP 500"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "extract-errors",
+      "name": "Extract Error Lines",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        900,
+        -120
+      ],
+      "parameters": {
+        "language": "JavaScript",
+        "jsCode": "const log = $json.stdout;\n\nconst keywords = ['ERROR','Exception','NullPointerException','SQLException','HTTP 500','FATAL'];\n\nconst errors = log.split('\\n').filter(line => keywords.some(keyword => line.includes(keyword)));\n\nreturn [{json:{errors:errors.join('\\n')}}];"
+      }
+    },
+    {
+      "id": "slack",
+      "name": "Slack Notification",
+      "type": "n8n-nodes-base.slack",
+      "typeVersion": 2,
+      "position": [
+        1200,
+        -120
+      ],
+      "parameters": {
+        "resource": "message",
+        "operation": "post",
+        "channel": "#qa-alerts",
+        "text": "🚨 Backend Error Detected\n\n{{$json.errors}}"
+      },
+      "credentials": {
+        "slackApi": {
+          "id": "YOUR_SLACK_CREDENTIAL",
+          "name": "Slack Account"
+        }
+      }
+    },
+    {
+      "id": "gmail",
+      "name": "Email Notification",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2,
+      "position": [
+        1200,
+        100
+      ],
+      "parameters": {
+        "operation": "send",
+        "to": "qa@example.com",
+        "subject": "Backend Error Detected",
+        "message": "{{$json.errors}}"
+      },
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "YOUR_GMAIL_CREDENTIAL",
+          "name": "Gmail"
+        }
+      }
+    },
+    {
+      "id": "jira",
+      "name": "Create Jira Issue",
+      "type": "n8n-nodes-base.jira",
+      "typeVersion": 2,
+      "position": [
+        1500,
+        -120
+      ],
+      "parameters": {
+        "resource": "issue",
+        "operation": "create",
+        "projectKey": "QA",
+        "issueType": "Bug",
+        "summary": "Backend Error Detected",
+        "description": "{{$json.errors}}"
+      },
+      "credentials": {
+        "jiraSoftwareCloudApi": {
+          "id": "YOUR_JIRA_CREDENTIAL",
+          "name": "Jira"
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Schedule Trigger": {
+      "main": [
+        [
+          {
+            "node": "Execute Command",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Execute Command": {
+      "main": [
+        [
+          {
+            "node": "IF - Error Found?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "IF - Error Found?": {
+      "main": [
+        [
+          {
+            "node": "Extract Error Lines",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        []
+      ]
+    },
+    "Extract Error Lines": {
+      "main": [
+        [
+          {
+            "node": "Slack Notification",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Email Notification",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Create Jira Issue",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  }
+}
